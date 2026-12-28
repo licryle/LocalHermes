@@ -1,0 +1,8 @@
+.direnv/
+.cdi/
+result
+result-*
+/hermes/
+/opencode/
+/projects/
+.env

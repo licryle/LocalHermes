@@ -1,0 +1,96 @@
+
+services:
+  hermes:
+    image: docker.io/nousresearch/hermes-agent:stable
+    container_name: hermes
+    restart: unless-stopped
+    command: ["gateway", "run"]
+    networks:
+      - opencode-net
+      - qengine-net
+    ports: 
+      - "127.0.0.1:${HERMES_PORT:-9120}:9120"
+    shm_size: 1gb
+
+    environment:
+      HERMES_UID: ${HOST_UID}
+      HERMES_GID: ${HOST_GID}
+
+      # Telegram
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+      TELEGRAM_GROUP_ALLOWED_USERS: ${TELEGRAM_USER_ID}
+      TELEGRAM_ALLOWED_USERS: ${TELEGRAM_USER_ID}
+
+      # Webapp basic auth
+      HERMES_DASHBOARD_BASIC_AUTH_USERNAME: ${HERMES_DASHBOARD_BASIC_AUTH_USERNAME}
+      HERMES_DASHBOARD_BASIC_AUTH_PASSWORD: ${HERMES_DASHBOARD_BASIC_AUTH_PASSWORD}
+
+    volumes:
+      - ./hermes:/opt/data
+      - ${PODMAN_SOCKET}:/var/run/docker.sock
+
+    stop_grace_period: 30s
+
+  qengine:
+    image: ${QENGINE_IMAGE:-ghcr.io/bpx03/qengine:latest}
+    container_name: qengine
+    restart: unless-stopped
+
+    # Podman CDI GPU access
+    devices:
+      - nvidia.com/gpu=all
+
+    ipc: host
+
+    networks:
+      - qengine-net
+    ports: 
+      - "127.0.0.1:${QENGINE_PORT:-8085}:8085"
+      - "127.0.0.1:${QENGINE_METRICS_PORT:-9395}:9395"
+
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+
+    environment:
+      QE_GPUS: ${QE_GPUS:-0}
+      QE_MODEL: ${QE_MODEL:-/app/models/Qwen4-35B-A3B-QE-KF}
+
+    command:
+      - --host
+      - 0.0.0.0
+      - --port
+      - "${QENGINE_PORT:-8085}"
+      - --metrics-host
+      - 0.0.0.0
+      - --metrics-port
+      - "${QENGINE_METRICS_PORT:-9395}"
+
+    volumes:
+      - ${QENGINE_MODELS_DIR:-/home/licryle/qengine-test/models}:/app/models:ro
+      - qengine-cache:/root/.cache/qengine
+
+  opencode-bridge:
+    build:
+      context: https://github.com/adnxone/opencode-api-node.git
+    container_name: opencode-bridge
+    restart: unless-stopped
+    networks:
+      - opencode-net
+    environment:
+      - API_KEY=${API_KEY:-} # leave empty to disable auth, e.g. API_KEY=sk-mykey
+      - PORT=80
+      - OPENCODE_TIMEOUT=${OPENCODE_TIMEOUT:-15000}
+      - OPENCODE_MESSAGE_TIMEOUT=${OPENCODE_MESSAGE_TIMEOUT:-300000}
+      - OPENCODE_RETRIES=${OPENCODE_RETRIES:-1}
+
+volumes:
+  qengine-cache:
+    name: qengine-cache
+
+networks:
+  opencode-net:
+    driver: bridge
+  qengine-net:
+    driver: bridge
