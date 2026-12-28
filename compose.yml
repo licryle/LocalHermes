@@ -27,6 +27,14 @@ services:
 
       OPENAI_BASE_URL: http://qengine:8085/v1
 
+      # GitHub: gh CLI auth + git push via credential helper
+      GH_TOKEN: ${GH_TOKEN:-}
+      # Git identity for agent commits (from .env)
+      GIT_USER_NAME: ${GIT_USER_NAME:-Licryle}
+      GIT_USER_EMAIL: ${GIT_USER_EMAIL:-cyrille@berliat.fr}
+      # /opt/data/bin holds the bootstrap-installed gh (persists across recreates)
+      PATH: /opt/data/bin:/opt/hermes/bin:/opt/hermes/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
     volumes:
       - ./hermes:/opt/data
       - ./workspace:/workspace
