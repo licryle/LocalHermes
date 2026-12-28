@@ -66,10 +66,15 @@ class ACP {
       const sid = msg.params?.sessionId;
       const update = msg.params?.update;
       const session = this.sessions.get(sid);
-      if (session && update?.sessionUpdate === "agent_message_chunk") {
+      if (!session) return;
+      if (update?.sessionUpdate === "agent_message_chunk") {
         const chunk = update.content?.text || "";
         session.text += chunk;
         session.onChunk?.(chunk);
+      } else if (update?.sessionUpdate === "agent_thought_chunk") {
+        const chunk = update.content?.text || "";
+        session.thought += chunk;
+        session.onThought?.(chunk);
       }
     }
   }
@@ -137,11 +142,11 @@ class ACP {
     return this.modelsPending;
   }
 
-  async complete(messages, onChunk, model) {
+  async complete(messages, onChunk, model, onThought) {
     await this.ready;
     const created = await this.createSession();
     const sid = created.sessionId;
-    const state = { text: "", onChunk };
+    const state = { text: "", thought: "", onChunk, onThought };
     this.sessions.set(sid, state);
     try {
       await this.request("session/set_config_option", {
@@ -163,7 +168,7 @@ class ACP {
         sessionId: sid,
         prompt: [{ type: "text", text: prompt }]
       });
-      return { text: state.text, usage: result.usage || {}, stopReason: result.stopReason };
+      return { text: state.text, thought: state.thought, usage: result.usage || {}, stopReason: result.stopReason };
     } finally {
       this.sessions.delete(sid);
       await this.closeSession(sid);
@@ -251,7 +256,12 @@ const server = http.createServer(async (req, res) => {
       res.write(`data: ${JSON.stringify(packet)}\n\n`);
     };
     try {
-      await acp.complete(input.messages, chunk => emit({ content: chunk }), model);
+      await acp.complete(
+        input.messages,
+        chunk => emit({ content: chunk }),
+        model,
+        chunk => emit({ reasoning_content: chunk, reasoning: chunk })
+      );
       emit({}, "stop");
       res.write("data: [DONE]\n\n");
       res.end();
@@ -265,17 +275,25 @@ const server = http.createServer(async (req, res) => {
 
   try {
     const result = await acp.complete(input.messages, undefined, model);
+    const message = { role: "assistant", content: result.text };
+    if (result.thought) {
+      message.reasoning_content = result.thought;
+      message.reasoning = result.thought;
+    }
     return json(res, 200, {
       id, object: "chat.completion", created, model,
       choices: [{
         index: 0,
-        message: { role: "assistant", content: result.text },
+        message,
         finish_reason: "stop"
       }],
       usage: {
         prompt_tokens: result.usage.inputTokens || 0,
         completion_tokens: result.usage.outputTokens || 0,
-        total_tokens: result.usage.totalTokens || 0
+        total_tokens: result.usage.totalTokens || 0,
+        ...(result.usage.thoughtTokens
+          ? { completion_tokens_details: { reasoning_tokens: result.usage.thoughtTokens } }
+          : {})
       }
     });
   } catch (e) {
