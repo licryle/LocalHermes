@@ -2,9 +2,12 @@
 .cdi/
 result
 result-*
-/hermes/
-/opencode/*
-/projects/
+/qengine/models/
 .env
+/opencode/*
 !/opencode/acp-sidecar-server.mjs
 !/opencode/Dockerfile
+/hermes/*
+!/hermes/bootstrap.sh
+!/hermes/Dockerfile
+!/hermes/.dockerignore
