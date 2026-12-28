@@ -4,7 +4,7 @@ services:
     image: docker.io/nousresearch/hermes-agent:stable
     container_name: hermes
     restart: unless-stopped
-    command: ["gateway", "run"]
+    command: ["/opt/bootstrap.sh", "gateway", "run"]
     networks:
       - opencode-net
       - qengine-net
@@ -30,6 +30,7 @@ services:
     volumes:
       - ./hermes:/opt/data
       - ./workspace:/workspace
+      - ./hermes-bootstrap.sh:/opt/bootstrap.sh:ro
 
     stop_grace_period: 30s
 
