@@ -88,6 +88,7 @@ Three services cooperate:
 | `QE_GPUS` | qengine | `0` | CUDA device index. |
 | `QE_MODEL` | qengine | `Qwen4-35B-A3B-QE-KF` | Model directory name under the models dir. |
 | `QENGINE_MODELS_DIR` | qengine | `./qengine/models` | Host directory with model files. |
+| `QENGINE_MAX_CTX` | qengine | unset | Context per conversation, passed to the server as `--max-ctx` (token counts accept `262144`, `512K`, `1M` forms). Unset: the engine fits the context to the GPU memory itself. |
 | `ADAPTER_API_KEY` | opencode | empty | If set, `/v1/*` on the sidecar requires `Authorization: Bearer <key>`. |
 | `OPENCODE_PASSWORD` | opencode | empty | Passed through to the OpenCode agent. |
 

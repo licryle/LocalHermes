@@ -73,6 +73,10 @@ services:
     environment:
       QE_GPUS: ${QE_GPUS:-0}
       QE_MODEL: /app/models/${QE_MODEL:-Qwen4-35B-A3B-QE-KF}
+      # Context per conversation, passed to the server as --max-ctx (e.g.
+      # 90112, 128K, 1M). Unset: the engine fits the context to the GPU
+      # memory itself (see its start-up lines).
+      QE_EXTRA_ARGS: ${QENGINE_MAX_CTX:+--max-ctx ${QENGINE_MAX_CTX}}
 
     command:
       - --host
