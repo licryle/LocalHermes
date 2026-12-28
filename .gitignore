@@ -3,6 +3,8 @@
 result
 result-*
 /hermes/
-/opencode/
+/opencode/*
 /projects/
 .env
+!/opencode/acp-sidecar-server.mjs
+!/opencode/Dockerfile
