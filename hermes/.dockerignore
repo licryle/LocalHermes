@@ -1,0 +1,2 @@
+# Live state (DBs, logs, caches) must not enter the build context.
+data/

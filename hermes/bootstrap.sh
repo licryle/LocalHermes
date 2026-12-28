@@ -15,31 +15,57 @@ if [ -f "$CONFIG" ]; then
     echo "[bootstrap] adding OpenCode endpoint"
     hermes config set providers.opencode-free '{"name":"OpenCode Free Cloud","base_url":"http://opencode:4097/v1","discover_models":true}'
   fi
-fi
 
-# --- GitHub CLI + git identity (idempotent) -------------------------------
-# Installs gh so agent skills (backlog-triage, issue-workflow) and workers can
-# manage issues and push. Skipped when gh is already on PATH.
-if ! command -v gh >/dev/null 2>&1; then
-  GH_VERSION=2.108.0
-  echo "[bootstrap] installing gh $GH_VERSION"
-  if curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" -o /tmp/gh.tar.gz; then
-    tar -xzf /tmp/gh.tar.gz -C /tmp
-    mkdir -p /opt/data/bin
-    install "/tmp/gh_${GH_VERSION}_linux_amd64/bin/gh" /opt/data/bin/gh
-    rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_amd64"
-  else
-    echo "[bootstrap] WARNING: gh download failed; GitHub skills will not work"
+  # Webapp replaces the deprecated standalone dashboard: the gateway serves
+  # it itself on webapp.host:webapp.port (compose publishes 9120).
+  if [ "$(hermes config get webapp.enabled 2>/dev/null || echo false)" != "true" ]; then
+    echo "[bootstrap] enabling gateway webapp on 0.0.0.0:9120"
+    hermes config set webapp '{"enabled":true,"host":"0.0.0.0","port":9120}'
   fi
+
+  # Webapp sign-in credentials from .env (via container environment).
+  if [ -n "${HERMES_DASHBOARD_BASIC_AUTH_PASSWORD:-}" ]; then
+    printf '%s\n' "$HERMES_DASHBOARD_BASIC_AUTH_PASSWORD" | \
+      hermes webapp password \
+        --username "${HERMES_DASHBOARD_BASIC_AUTH_USERNAME:-admin}" \
+        --password-stdin >/dev/null
+  fi
+
+  # Default inference routes to the local QEngine endpoint. The stock default
+  # (provider "auto", anthropic/claude-opus-4.6) resolves to nothing without
+  # API keys, which makes Telegram/CLI messages fail with "not connected to
+  # any AI provider". Only touched while provider is still the stock "auto".
+  case "$(hermes config get model.provider 2>/dev/null || echo auto)" in
+    auto|"")
+      MODEL="${HERMES_DEFAULT_MODEL:-qwen4-35b-a3b-qengine}"
+      echo "[bootstrap] defaulting model to qengine/$MODEL"
+      hermes config set model.provider qengine
+      hermes config set model.default "$MODEL"
+      ;;
+  esac
 fi
 
-# Git identity + push auth: gh doubles as the credential helper, so `git
-# push` authenticates with $GH_TOKEN automatically. Identity comes from .env
-# (GIT_USER_NAME / GIT_USER_EMAIL) via the container environment.
+# --- Git identity + push auth -------------------------------------------
+# gh is baked into the image (Debian package). It doubles as the credential
+# helper, so `git push` authenticates with $GH_TOKEN automatically. Identity
+# comes from .env (GIT_USER_NAME / GIT_USER_EMAIL) via the container env.
 git config --global user.name "${GIT_USER_NAME:-Hermes Agent}"
 git config --global user.email "${GIT_USER_EMAIL:-noreply@nodomain.none}"
 git config --global credential.helper '!gh auth git-credential'
 # Host-mounted repos (UID 1000) look like foreign ownership to the container.
 git config --global safe.directory '*'
+
+# Persist the gh token in the credential store (hosts.yml) as well as the env
+# var: agent shell tools may run with a scrubbed environment, and then
+# GH_TOKEN is invisible — without this, `gh auth status` reports "not
+# logged in" inside the agent. We write the store directly because
+# `gh auth login` rejects tokens missing the read:org scope (this PAT lacks
+# it). Add read:org to the PAT to switch back to `gh auth login`.
+if [ -n "${GH_TOKEN:-}" ]; then
+  mkdir -p "$HOME/.config/gh"
+  printf 'github.com:\n    oauth_token: %s\n' "$GH_TOKEN" \
+    > "$HOME/.config/gh/hosts.yml"
+  chmod 600 "$HOME/.config/gh/hosts.yml"
+fi
 
 exec hermes "$@"

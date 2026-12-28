@@ -6,7 +6,7 @@ Three services cooperate:
 
 | Service    | Image                                | Role                                                                 |
 |------------|--------------------------------------|----------------------------------------------------------------------|
-| `hermes`   | `docker.io/nousresearch/hermes-agent:stable` | Agent gateway: dashboard + Telegram bot. Web UI on port `9120`. |
+| `hermes`   | built from `./hermes`                | Agent gateway: webapp + Telegram bot. Web UI on port `9120`. Custom image bakes nix + gh. |
 | `qengine`  | `ghcr.io/bpx03/qengine:vision`       | Local OpenAI-compatible inference server (vision enabled), GPU-backed. |
 | `opencode` | built from `./opencode`              | OpenCode ACP sidecar exposing a free cloud model catalog as an OpenAI-compatible API. |
 
@@ -23,7 +23,7 @@ Three services cooperate:
            NVIDIA GPU (CDI)
 ```
 
-- **qengine** serves local models from `./models` (override with `QENGINE_MODELS_DIR`).
+- **qengine** serves local models from `./qengine/models` (override with `QENGINE_MODELS_DIR`).
 - **opencode** runs the [OpenCode](https://opencode.ai) agent over ACP and exposes
   `/v1/models` and `/v1/chat/completions` (including streamed reasoning/thinking)
   on port `4097` inside the compose network. Callers must pick a model from
@@ -61,11 +61,11 @@ Three services cooperate:
    TELEGRAM_USER_ID=<your telegram user id>
 
    # QEngine
-   QENGINE_MODELS_DIR=/path/to/models   # defaults to ./models
+   QENGINE_MODELS_DIR=/path/to/models   # defaults to ./qengine/models
    QE_MODEL=Qwen4-35B-A3B-QE-KF
    ```
 
-3. Put your GGUF/model files in `$QENGINE_MODELS_DIR` (default `./models`).
+3. Put your GGUF/model files in `$QENGINE_MODELS_DIR` (default `./qengine/models`).
 
 4. Start the stack:
 
@@ -87,23 +87,28 @@ Three services cooperate:
 | `QENGINE_METRICS_PORT` | qengine | `9395` | Prometheus metrics port. |
 | `QE_GPUS` | qengine | `0` | CUDA device index. |
 | `QE_MODEL` | qengine | `Qwen4-35B-A3B-QE-KF` | Model directory name under the models dir. |
-| `QENGINE_MODELS_DIR` | qengine | `./models` | Host directory with model files. |
+| `QENGINE_MODELS_DIR` | qengine | `./qengine/models` | Host directory with model files. |
 | `ADAPTER_API_KEY` | opencode | empty | If set, `/v1/*` on the sidecar requires `Authorization: Bearer <key>`. |
 | `OPENCODE_PASSWORD` | opencode | empty | Passed through to the OpenCode agent. |
 
 ## Hermes provider bootstrap
 
-`hermes-bootstrap.sh` runs before the gateway starts (compose mounts it as
+`hermes/bootstrap.sh` runs before the gateway starts (compose mounts it as
 `/opt/bootstrap.sh`). On first boot it registers two custom endpoints in
-`./hermes/config.yaml` if they are missing:
+`./hermes/data/config.yaml` if they are missing:
 
 - `providers.qengine` → `http://qengine:8085/v1`
 - `providers.opencode-free` → `http://opencode:4097/v1`
 
 Both use `discover_models: true`, so the model lists come from each endpoint's
-`/v1/models`. No default model is set — pick one in the dashboard or via the
-`hermes` CLI. The script is idempotent: existing entries and any user edits to
-`config.yaml` are left untouched.
+`/v1/models`. No default model is set — pick one in the webapp or via the
+`hermes` CLI.
+
+It also enables the gateway Webapp (`webapp.enabled: true` on `0.0.0.0:9120`,
+which replaces the deprecated standalone dashboard) and sets its sign-in
+credentials from `HERMES_DASHBOARD_BASIC_AUTH_USERNAME` /
+`HERMES_DASHBOARD_BASIC_AUTH_PASSWORD`. The script is idempotent: existing
+entries and any user edits to `config.yaml` are left untouched.
 
 ## Notes
 
@@ -112,7 +117,9 @@ Both use `discover_models: true`, so the model lists come from each endpoint's
 - `.envrc` rewrites `/etc/cdi/nvidia.yaml` into `.cdi/nvidia.yaml` because the
   system spec can reference a garbage-collected nvidia-ctk path; `containers.conf`
   points the engine at that directory.
-- `./hermes/` is the persistent Hermes state volume (config, logs, sessions).
-  `./workspace/` is the shared workspace mounted into both hermes and opencode.
+- `./hermes/` holds the Hermes image build (`Dockerfile`, `bootstrap.sh`);
+  `./hermes/data/` is the persistent state volume
+  (config, logs, sessions). `./workspace/` is the shared workspace mounted
+  into both hermes and opencode.
 - The sidecar health check hits `http://127.0.0.1:4097/health` inside the
   container; the port is not published to the host.

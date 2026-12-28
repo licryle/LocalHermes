@@ -1,7 +1,10 @@
 
 services:
   hermes:
-    image: docker.io/nousresearch/hermes-agent:stable
+    build:
+      context: ./hermes
+      dockerfile: Dockerfile
+    image: hermes-agent:nix
     container_name: hermes
     restart: unless-stopped
     command: ["/opt/bootstrap.sh", "gateway", "run"]
@@ -21,19 +24,22 @@ services:
       TELEGRAM_GROUP_ALLOWED_USERS: ${TELEGRAM_USER_ID}
       TELEGRAM_ALLOWED_USERS: ${TELEGRAM_USER_ID}
 
-      # Webapp basic auth
+      # Webapp sign-in gate (the gateway serves the Webapp; see bootstrap.sh)
       HERMES_DASHBOARD_BASIC_AUTH_USERNAME: ${HERMES_DASHBOARD_BASIC_AUTH_USERNAME}
       HERMES_DASHBOARD_BASIC_AUTH_PASSWORD: ${HERMES_DASHBOARD_BASIC_AUTH_PASSWORD}
 
       OPENAI_BASE_URL: http://qengine:8085/v1
+
+      # Default model for the gateway (bootstrap routes it via the qengine
+      # provider). Override to switch the local model without editing bootstrap.
+      HERMES_DEFAULT_MODEL: ${HERMES_DEFAULT_MODEL:-qwen4-35b-a3b-qengine}
 
       # GitHub: gh CLI auth + git push via credential helper
       GH_TOKEN: ${GH_TOKEN:-}
       # Git identity for agent commits (from .env)
       GIT_USER_NAME: ${GIT_USER_NAME}
       GIT_USER_EMAIL: ${GIT_USER_EMAIL}
-      # /opt/data/bin holds the bootstrap-installed gh (persists across recreates)
-      PATH: /opt/data/bin:/opt/hermes/bin:/opt/hermes/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      PATH: /opt/hermes/bin:/opt/hermes/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
     volumes:
       - ./hermes/data:/opt/data
