@@ -32,7 +32,7 @@ services:
     stop_grace_period: 30s
 
   qengine:
-    image: ${QENGINE_IMAGE:-ghcr.io/bpx03/qengine:latest}
+    image: ${QENGINE_IMAGE:-ghcr.io/bpx03/qengine:vision}
     container_name: qengine
     restart: unless-stopped
 
@@ -66,6 +66,8 @@ services:
       - 0.0.0.0
       - --metrics-port
       - "${QENGINE_METRICS_PORT:-9395}"
+      - --vision
+      - "1"
 
     volumes:
       - ${QENGINE_MODELS_DIR:-/home/licryle/qengine-test/models}:/app/models:ro
