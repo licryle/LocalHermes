@@ -35,11 +35,21 @@ class ACP {
       for (const p of this.pending.values()) p.reject(err);
       this.pending.clear();
     });
-    this.ready = this.request("initialize", {
+    this.canCloseSession = false;
+    this.canDeleteSession = false;
+    this.ready = this.init();
+  }
+
+  async init() {
+    const result = await this.request("initialize", {
       protocolVersion: 1,
       clientInfo: { name: "acp-sidecar", version: "1.0.0" },
       clientCapabilities: {}
     });
+    const caps = result?.agentCapabilities?.sessionCapabilities || {};
+    this.canCloseSession = !!caps.close;
+    this.canDeleteSession = !!caps.delete;
+    return result;
   }
 
   onLine(line) {
@@ -87,6 +97,13 @@ class ACP {
     });
   }
 
+  closeSession(sessionId) {
+    if (!sessionId) return Promise.resolve();
+    if (this.canCloseSession) return this.request("session/close", { sessionId }).catch(() => {});
+    if (this.canDeleteSession) return this.request("session/delete", { sessionId }).catch(() => {});
+    return Promise.resolve();
+  }
+
   async fetchModels() {
     const created = await this.createSession();
     try {
@@ -103,7 +120,7 @@ class ACP {
         fetchedAt: Date.now()
       };
     } finally {
-      this.request("session/delete", { sessionId: created.sessionId }).catch(() => {});
+      await this.closeSession(created.sessionId);
     }
   }
 
@@ -149,7 +166,7 @@ class ACP {
       return { text: state.text, usage: result.usage || {}, stopReason: result.stopReason };
     } finally {
       this.sessions.delete(sid);
-      this.request("session/delete", { sessionId: sid }).catch(() => {});
+      await this.closeSession(sid);
     }
   }
 }
