@@ -57,7 +57,7 @@ services:
 
     environment:
       QE_GPUS: ${QE_GPUS:-0}
-      QE_MODEL: ${QE_MODEL:-/app/models/Qwen4-35B-A3B-QE-KF}
+      QE_MODEL: /app/models/${QE_MODEL:-Qwen4-35B-A3B-QE-KF}
 
     command:
       - --host
