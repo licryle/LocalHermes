@@ -3,10 +3,10 @@ import { spawn } from "node:child_process";
 import readline from "node:readline";
 import { randomUUID } from "node:crypto";
 
-const PORT = Number(process.env.PORT || 8000);
-const MODEL = process.env.OPENCODE_MODEL || "opencode/deepseek-v4.1-flash-free";
+const PORT = 4097;
+const MODEL_CACHE_TTL_MS = 60_000;
 const API_KEY = process.env.ADAPTER_API_KEY || "";
-const ACP_BIN = process.env.OPENCODE_BIN || "opencode";
+const ACP_BIN = "opencode";
 const ACP_CWD = "/tmp";
 const DENY_POLICY = {
   policies: [{ action: "tool.use", resource: "*", effect: "deny" }]
@@ -17,6 +17,8 @@ class ACP {
     this.nextId = 0;
     this.pending = new Map();
     this.sessions = new Map();
+    this.modelCache = null;
+    this.modelsPending = null;
     this.child = spawn(ACP_BIN, ["acp"], {
       cwd: ACP_CWD,
       env: {
@@ -35,7 +37,7 @@ class ACP {
     });
     this.ready = this.request("initialize", {
       protocolVersion: 1,
-      clientInfo: { name: "hermes-acp-sidecar", version: "1.0.0" },
+      clientInfo: { name: "acp-sidecar", version: "1.0.0" },
       clientCapabilities: {}
     });
   }
@@ -77,19 +79,56 @@ class ACP {
     });
   }
 
-  async complete(messages, onChunk) {
-    await this.ready;
-    const created = await this.request("session/new", {
+  createSession() {
+    return this.request("session/new", {
       cwd: ACP_CWD,
       mcpServers: [],
       additionalDirectories: []
     });
+  }
+
+  async fetchModels() {
+    const created = await this.createSession();
+    try {
+      const option = created.configOptions?.find(o => o.id === "model");
+      const options = option?.options || [];
+      if (!options.length) throw new Error("ACP did not expose any models");
+      return {
+        models: options.map(o => ({
+          id: o.value,
+          object: "model",
+          owned_by: o.value.split("/")[0] || "opencode",
+          name: o.name
+        })),
+        fetchedAt: Date.now()
+      };
+    } finally {
+      this.request("session/delete", { sessionId: created.sessionId }).catch(() => {});
+    }
+  }
+
+  async listModels(force = false) {
+    await this.ready;
+    if (!force && this.modelCache && Date.now() - this.modelCache.fetchedAt < MODEL_CACHE_TTL_MS) {
+      return this.modelCache;
+    }
+    if (!this.modelsPending) {
+      this.modelsPending = this.fetchModels()
+        .then(info => { this.modelCache = info; return info; })
+        .finally(() => { this.modelsPending = null; });
+    }
+    return this.modelsPending;
+  }
+
+  async complete(messages, onChunk, model) {
+    await this.ready;
+    const created = await this.createSession();
     const sid = created.sessionId;
     const state = { text: "", onChunk };
     this.sessions.set(sid, state);
     try {
       await this.request("session/set_config_option", {
-        sessionId: sid, configId: "model", value: MODEL
+        sessionId: sid, configId: "model", value: model
       });
       await this.request("session/set_config_option", {
         sessionId: sid, configId: "mode", value: "plan"
@@ -117,6 +156,13 @@ class ACP {
 
 const acp = new ACP();
 
+async function findModel(requested) {
+  let info = await acp.listModels();
+  if (info.models.some(m => m.id === requested)) return requested;
+  info = await acp.listModels(true);
+  return info.models.some(m => m.id === requested) ? requested : null;
+}
+
 function json(res, status, body) {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
@@ -128,11 +174,16 @@ function authorized(req) {
 
 const server = http.createServer(async (req, res) => {
   if (req.url === "/health" && req.method === "GET") {
-    return json(res, 200, { status: "ok", backend: "opencode-acp", model: MODEL });
+    return json(res, 200, { status: "ok", backend: "opencode-acp" });
   }
   if (!authorized(req)) return json(res, 401, { error: { message: "Unauthorized" } });
   if (req.url === "/v1/models" && req.method === "GET") {
-    return json(res, 200, { object: "list", data: [{ id: MODEL, object: "model", owned_by: "opencode" }] });
+    try {
+      const { models } = await acp.listModels();
+      return json(res, 200, { object: "list", data: models });
+    } catch (e) {
+      return json(res, 502, { error: { message: e.message, type: "acp_error" } });
+    }
   }
   if (req.url !== "/v1/chat/completions" || req.method !== "POST") {
     return json(res, 404, { error: { message: "Not found" } });
@@ -147,6 +198,24 @@ const server = http.createServer(async (req, res) => {
     return json(res, 400, { error: { message: "messages must be an array" } });
   }
 
+  const requestedModel = typeof input.model === "string" ? input.model.trim() : "";
+  if (!requestedModel) {
+    return json(res, 400, {
+      error: { message: "model is required", type: "invalid_request_error", code: "model_missing" }
+    });
+  }
+  let model;
+  try {
+    model = await findModel(requestedModel);
+  } catch (e) {
+    return json(res, 502, { error: { message: e.message, type: "acp_error" } });
+  }
+  if (!model) {
+    return json(res, 404, {
+      error: { message: `Unknown model: ${requestedModel}`, type: "invalid_request_error", code: "model_not_found" }
+    });
+  }
+
   const id = `chatcmpl-${randomUUID()}`;
   const created = Math.floor(Date.now() / 1000);
   const streaming = input.stream === true;
@@ -159,13 +228,13 @@ const server = http.createServer(async (req, res) => {
     });
     const emit = (delta, finish = null) => {
       const packet = {
-        id, object: "chat.completion.chunk", created, model: MODEL,
+        id, object: "chat.completion.chunk", created, model,
         choices: [{ index: 0, delta, finish_reason: finish }]
       };
       res.write(`data: ${JSON.stringify(packet)}\n\n`);
     };
     try {
-      await acp.complete(input.messages, chunk => emit({ content: chunk }));
+      await acp.complete(input.messages, chunk => emit({ content: chunk }), model);
       emit({}, "stop");
       res.write("data: [DONE]\n\n");
       res.end();
@@ -178,9 +247,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
-    const result = await acp.complete(input.messages);
+    const result = await acp.complete(input.messages, undefined, model);
     return json(res, 200, {
-      id, object: "chat.completion", created, model: MODEL,
+      id, object: "chat.completion", created, model,
       choices: [{
         index: 0,
         message: { role: "assistant", content: result.text },
@@ -198,5 +267,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`OpenCode ACP sidecar listening on :${PORT}; model=${MODEL}`);
+  console.log(`OpenCode ACP sidecar listening on :${PORT}`);
 });
