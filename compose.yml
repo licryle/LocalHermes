@@ -25,14 +25,16 @@ services:
       HERMES_DASHBOARD_BASIC_AUTH_USERNAME: ${HERMES_DASHBOARD_BASIC_AUTH_USERNAME}
       HERMES_DASHBOARD_BASIC_AUTH_PASSWORD: ${HERMES_DASHBOARD_BASIC_AUTH_PASSWORD}
 
+      OPENAI_BASE_URL: http://qengine:8085/v1
+
     volumes:
       - ./hermes:/opt/data
-      - ${PODMAN_SOCKET}:/var/run/docker.sock
+      - ./workspace:/workspace
 
     stop_grace_period: 30s
 
   qengine:
-    image: ${QENGINE_IMAGE:-ghcr.io/bpx03/qengine:vision}
+    image: ghcr.io/bpx03/qengine:vision
     container_name: qengine
     restart: unless-stopped
 
@@ -70,7 +72,7 @@ services:
       - "1"
 
     volumes:
-      - ${QENGINE_MODELS_DIR:-/home/licryle/qengine-test/models}:/app/models:ro
+      - ${QENGINE_MODELS_DIR:-./models}:/app/models:ro
       - qengine-cache:/root/.cache/qengine
 
   opencode:
