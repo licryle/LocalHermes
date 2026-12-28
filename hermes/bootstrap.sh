@@ -31,6 +31,39 @@ if [ -f "$CONFIG" ]; then
         --password-stdin >/dev/null
   fi
 
+  # Agent sessions should work in the shared workspace mount (/workspace),
+  # not the gateway's install dir (/opt/hermes, where terminal.cwd "." would
+  # resolve). Only touched while cwd is still the stock "." / unset.
+  case "$(hermes config get terminal.cwd 2>/dev/null || echo .)" in
+    .|"")
+      echo "[bootstrap] terminal.cwd=/workspace"
+      hermes config set terminal.cwd /workspace
+      ;;
+  esac
+
+  # Tool subprocesses (the agent's terminal) default to HOME=$HERMES_HOME/home
+  # inside containers, which sees neither the git identity nor the gh credential
+  # store bootstrap writes to /opt/data. Force the real OS home (/opt/data).
+  case "$(hermes config get terminal.home_mode 2>/dev/null || echo auto)" in
+    auto|"")
+      echo "[bootstrap] terminal home_mode=real"
+      hermes config set terminal.home_mode real
+      ;;
+  esac
+
+  # Forward GH_TOKEN into agent terminal sessions (the local-backend equivalent
+  # of docker_forward_env; credential-suffixed names only travel this route).
+  case "$(hermes config get terminal.env_passthrough 2>/dev/null || echo '[]')" in
+    *GH_TOKEN*) ;;
+    "[]"|"")
+      echo "[bootstrap] forwarding GH_TOKEN to terminal tools"
+      hermes config set terminal.env_passthrough '["GH_TOKEN"]'
+      ;;
+    *)
+      echo "[bootstrap] terminal.env_passthrough customized; leaving as-is"
+      ;;
+  esac
+
   # Default inference routes to the local QEngine endpoint. The stock default
   # (provider "auto", anthropic/claude-opus-4.6) resolves to nothing without
   # API keys, which makes Telegram/CLI messages fail with "not connected to
