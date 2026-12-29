@@ -11,3 +11,4 @@ result-*
 !/hermes/bootstrap.sh
 !/hermes/Dockerfile
 !/hermes/.dockerignore
+/workspace/*
