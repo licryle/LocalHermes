@@ -151,6 +151,12 @@ services:
     image: ghcr.io/mradam/orca-ide:latest
     container_name: orca
     restart: unless-stopped
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        /usr/local/bin/bootstrap.sh
+        exec /usr/bin/tini -- /usr/local/bin/entrypoint.sh
 
     # Local first: loopback-only, like every other published port here.
     ports:
@@ -169,10 +175,14 @@ services:
       # The image entrypoint remaps its `orca` user to these IDs.
       PUID: ${HOST_UID}
       PGID: ${HOST_GID}
+      GIT_USER_NAME: ${GIT_USER_NAME}
+      GIT_USER_EMAIL: ${GIT_USER_EMAIL}
+      GH_TOKEN: ${GH_TOKEN}
 
     volumes:
       # Orca state: repos, credentials, installed agent CLIs (gitignored).
-      - ./orca:/home/orca
+      - ./orca/data:/home/orca
+      - ./orca/bootstrap.sh:/usr/local/bin/bootstrap.sh:ro
       # Same shared workspace as hermes/opencode.
       - ./workspace:/home/orca/workspace
 

@@ -12,6 +12,7 @@ result-*
 !/hermes/Dockerfile
 !/hermes/.dockerignore
 /workspace/*
-/orca/
+/orca/*
+!/orca/bootstrap.sh
 /tailscale/*
 !/tailscale/config
