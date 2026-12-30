@@ -130,6 +130,30 @@ services:
       retries: 3
       start_period: 30s
 
+  orca:
+    image: ghcr.io/mradam/orca-ide:latest
+    container_name: orca
+    restart: unless-stopped
+
+    # Local first: loopback-only, like every other published port here.
+    ports:
+      - "127.0.0.1:${ORCA_PORT:-6768}:6768"
+
+    environment:
+      # Address clients use to reach the server; embedded in the pairing URL
+      # printed by `podman logs orca`. Keep on loopback unless you also
+      # republish the port on a private network (LAN/tailnet).
+      ORCA_PAIRING_ADDRESS: ${ORCA_PAIRING_ADDRESS:-127.0.0.1}
+      # The image entrypoint remaps its `orca` user to these IDs.
+      PUID: ${HOST_UID}
+      PGID: ${HOST_GID}
+
+    volumes:
+      # Orca state: repos, credentials, installed agent CLIs (gitignored).
+      - ./orca:/home/orca
+      # Same shared workspace as hermes/opencode.
+      - ./workspace:/home/orca/workspace
+
 volumes:
   qengine-cache:
     name: qengine-cache
