@@ -1,0 +1,10 @@
+{
+  "TCP": {
+    "6768": {
+      "TCPForward": "orca:6768"
+    },
+    "9120": {
+      "TCPForward": "hermes:9120"
+    }
+  }
+}

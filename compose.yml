@@ -11,6 +11,7 @@ services:
     networks:
       - opencode-net
       - qengine-net
+      - tailscale-net
     ports: 
       - "127.0.0.1:${HERMES_PORT:-9120}:9120"
     shm_size: 1gb
@@ -130,6 +131,22 @@ services:
       retries: 3
       start_period: 30s
 
+  tailscale:
+    image: docker.io/tailscale/tailscale:latest
+    container_name: tailscale
+    hostname: orca-tailnet
+    restart: unless-stopped
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY}
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_USERSPACE=true
+      - TS_SERVE_CONFIG=/config/serve.json
+    volumes:
+      - ./tailscale/state:/var/lib/tailscale
+      - ./tailscale/config:/config:ro
+    networks:
+      - tailscale-net
+
   orca:
     image: ghcr.io/mradam/orca-ide:latest
     container_name: orca
@@ -139,11 +156,16 @@ services:
     ports:
       - "127.0.0.1:${ORCA_PORT:-6768}:6768"
 
+    networks:
+      - opencode-net
+      - qengine-net
+      - tailscale-net
+
     environment:
       # Address clients use to reach the server; embedded in the pairing URL
       # printed by `podman logs orca`. Keep on loopback unless you also
       # republish the port on a private network (LAN/tailnet).
-      ORCA_PAIRING_ADDRESS: ${ORCA_PAIRING_ADDRESS:-127.0.0.1}
+      ORCA_PAIRING_ADDRESS: ${TS_CERT_IP_DOMAIN:-127.0.0.1}
       # The image entrypoint remaps its `orca` user to these IDs.
       PUID: ${HOST_UID}
       PGID: ${HOST_GID}
@@ -159,6 +181,8 @@ volumes:
     name: qengine-cache
 
 networks:
+  tailscale-net:
+    driver: bridge
   opencode-net:
     driver: bridge
   qengine-net:
